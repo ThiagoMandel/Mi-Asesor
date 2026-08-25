@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Currency {
+  ARS
+  USD
+}
+
+enum FlowType {
+  INCOME
+  EXPENSE
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum TransactionSource {
+  WHATSAPP_TEXT
+  WHATSAPP_AUDIO
+  MANUAL
+  IMPORT
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageType {
+  TEXT
+  AUDIO
+  IMAGE
+  INTERACTIVE
+  TEMPLATE
+  OTHER
+}
+
+enum MessageStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+}
+
+model User {
+  id              String     @id @default(uuid())
+  whatsappPhone   String     @unique @map("whatsapp_phone")
+  name            String?
+  timezone        String     @default("America/Argentina/Buenos_Aires")
+  defaultCurrency Currency   @default(ARS) @map("default_currency")
+  status          UserStatus @default(ACTIVE)
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+  categories    Category[]
+  transactions  Transaction[]
+  messages      WhatsappMessage[]
+
+  @@map("users")
+}
+
+model Plan {
+  id              String          @id @default(uuid())
+  code            String          @unique
+  name            String
+  priceArs        Decimal         @map("price_ars") @db.Decimal(12, 2)
+  priceUsd        Decimal         @map("price_usd") @db.Decimal(12, 2)
+  billingInterval BillingInterval @default(MONTHLY) @map("billing_interval")
+  isActive        Boolean         @default(true) @map("is_active")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id               String             @id @default(uuid())
+  userId           String             @map("user_id")
+  planId           String             @map("plan_id")
+  status           SubscriptionStatus @default(TRIALING)
+  currency         Currency
+  startedAt        DateTime           @default(now()) @map("started_at")
+  currentPeriodEnd DateTime?          @map("current_period_end")
+  canceledAt       DateTime?          @map("canceled_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id])
+  plan Plan @relation(fields: [planId], references: [id])
+
+  @@index([userId, status])
+  @@map("subscriptions")
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  name      String
+  type      FlowType
+  icon      String?
+  parentId  String?  @map("parent_id")
+  isSystem  Boolean  @default(false) @map("is_system")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user         User?         @relation(fields: [userId], references: [id])
+  parent       Category?     @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children     Category[]    @relation("CategoryHierarchy")
+  transactions Transaction[]
+
+  @@index([userId, type])
+  @@map("categories")
+}
+
+model Transaction {
+  id            String            @id @default(uuid())
+  userId        String            @map("user_id")
+  categoryId    String?           @map("category_id")
+  type          FlowType
+  amount        Decimal           @db.Decimal(14, 2)
+  currency      Currency
+  description   String?
+  occurredAt    DateTime          @default(now()) @map("occurred_at")
+  source        TransactionSource @default(WHATSAPP_TEXT)
+  rawInput      String?           @map("raw_input")
+  aiCategorized Boolean           @default(false) @map("ai_categorized")
+  aiConfidence  Float?            @map("ai_confidence")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  user            User             @relation(fields: [userId], references: [id])
+  category        Category?        @relation(fields: [categoryId], references: [id])
+  whatsappMessage WhatsappMessage?
+
+  @@index([userId, occurredAt])
+  @@index([userId, type])
+  @@index([userId, categoryId])
+  @@map("transactions")
+}
+
+model WhatsappMessage {
+  id                   String           @id @default(uuid())
+  userId               String?          @map("user_id")
+  waMessageId          String           @unique @map("wa_message_id")
+  direction            MessageDirection
+  messageType          MessageType      @default(TEXT) @map("message_type")
+  content              String?
+  mediaUrl             String?          @map("media_url")
+  status               MessageStatus    @default(RECEIVED)
+  relatedTransactionId String?          @unique @map("related_transaction_id")
+  createdAt            DateTime         @default(now()) @map("created_at")
+
+  user               User?        @relation(fields: [userId], references: [id])
+  relatedTransaction Transaction? @relation(fields: [relatedTransactionId], references: [id])
+
+  @@index([userId, createdAt])
+  @@map("whatsapp_messages")
+}
