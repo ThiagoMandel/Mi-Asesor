@@ -25,6 +25,19 @@ export async function GET(request: NextRequest) {
   );
 }
 
+function normalizeBrazilianWhatsappNumber(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+
+  if (digits.length === 12 && digits.startsWith("55")) {
+    const ddd = digits.slice(2, 4);
+    const local = digits.slice(4);
+
+    return `55${ddd}9${local}`;
+  }
+
+  return digits;
+}
+
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
 
@@ -71,7 +84,7 @@ export async function POST(request: NextRequest) {
         console.log("WHATSAPP MESSAGE FROM:", message.from);
 
         await sendWhatsAppText({
-          to: message.from,
+          to: normalizeBrazilianWhatsappNumber(message.from),
           body: "OlÃ¡! ðŸ‘‹ Sou o Mi Asesor. Recebi sua mensagem. Como posso ajudar?",
         });
       }
