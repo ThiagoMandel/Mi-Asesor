@@ -68,7 +68,9 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        console.log("WHATSAPP MESSAGE FROM:", message.from);`r`n`r`n        await sendWhatsAppText({
+        console.log("WHATSAPP MESSAGE FROM:", message.from);
+
+        await sendWhatsAppText({
           to: message.from,
           body: "OlÃ¡! ðŸ‘‹ Sou o Mi Asesor. Recebi sua mensagem. Como posso ajudar?",
         });
@@ -81,3 +83,4 @@ export async function POST(request: NextRequest) {
     { status: 200 },
   );
 }
+
