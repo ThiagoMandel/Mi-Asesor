@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 
 import {
   isValidWhatsappSignature,
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
   // Primeiro continuamos salvando a mensagem normalmente.
   await storeInboundMessages(payload);
 
-  // Resposta automática temporária para o primeiro teste.
+  // Resposta automÃ¡tica temporÃ¡ria para o primeiro teste.
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
       const messages = change.value?.messages ?? [];
@@ -68,9 +68,9 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        await sendWhatsAppText({
+        console.log("WHATSAPP MESSAGE FROM:", message.from);`r`n`r`n        await sendWhatsAppText({
           to: message.from,
-          body: "Olá! 👋 Sou o Mi Asesor. Recebi sua mensagem. Como posso ajudar?",
+          body: "OlÃ¡! ðŸ‘‹ Sou o Mi Asesor. Recebi sua mensagem. Como posso ajudar?",
         });
       }
     }
