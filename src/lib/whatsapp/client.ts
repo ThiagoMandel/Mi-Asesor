@@ -9,14 +9,12 @@ export async function sendWhatsAppText({
   to,
   body,
 }: SendWhatsAppTextParams) {
-  const token = process.env.WHATSAPP_TOKEN;
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-
-  console.log("WA DEBUG PHONE ID:", phoneNumberId);
-console.log(
-  "WA DEBUG TOKEN:",
-  token ? `${token.slice(0, 8)}...${token.slice(-8)}` : "MISSING"
-);
+  // .trim() defensivo: espacos/quebras de linha coladas por engano no valor da
+  // variável de ambiente (comum ao copiar/colar no painel da Vercel) corrompem
+  // o header "Authorization: Bearer <token>" e a Meta responde com o mesmo erro
+  // 190 de um token realmente inválido, sem nenhuma pista visual do motivo.
+  const token = process.env.WHATSAPP_TOKEN?.trim();
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
 
   if (!token) {
     throw new Error("WHATSAPP_TOKEN nÃ£o configurado");

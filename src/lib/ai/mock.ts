@@ -124,7 +124,38 @@ const FIXTURES: Fixture[] = [
       clarifying_question_es_ar: null,
     },
   },
+  {
+    input: "Gasté 5.000 ayer",
+    output: {
+      type: "EXPENSE",
+      amount: 5000,
+      currency: null,
+      currency_explicit: false,
+      category_hint: null,
+      merchant_or_description: null,
+      date_hint: "yesterday",
+      ambiguous: false,
+      clarifying_question_es_ar: null,
+    },
+  },
 ];
+
+/**
+ * Normaliza para comparar fixtures: minúsculas, sin acentos, sin puntuación
+ * final de oración y con espacios colapsados. Un usuario real escribiendo a
+ * mano en WhatsApp casi nunca reproduce el punto final o el acento exactos de
+ * una fixture — sin esto, cualquier variación mínima caía en el fallback
+ * genérico en vez de en la fixture correspondiente.
+ */
+function normalizeForMatch(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[.!?¡¿]+$/g, "")
+    .replace(/\s+/g, " ");
+}
 
 /**
  * Fallback para cualquier texto que no tenga una fixture explícita: se comporta
@@ -147,6 +178,7 @@ const DEFAULT_FIXTURE: ExtractedTransactionCandidate = {
 export async function extractTransactionFromTextMock(
   text: string
 ): Promise<ExtractedTransactionCandidate> {
-  const fixture = FIXTURES.find((entry) => entry.input === text);
+  const normalizedText = normalizeForMatch(text);
+  const fixture = FIXTURES.find((entry) => normalizeForMatch(entry.input) === normalizedText);
   return { ...(fixture?.output ?? DEFAULT_FIXTURE) };
 }

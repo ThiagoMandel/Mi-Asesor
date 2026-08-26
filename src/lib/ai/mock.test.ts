@@ -73,3 +73,33 @@ test("texto sin fixture cae en el fallback seguro (nunca inventa datos)", async 
   assert.equal(result.ambiguous, true);
   assert.notEqual(result.clarifying_question_es_ar, null);
 });
+
+test("fixture 9: monto con fecha relativa 'ayer' sin punto final", async () => {
+  const result = await extractTransactionFromTextMock("Gasté 5.000 ayer");
+  assert.equal(result.amount, 5000);
+  assert.equal(result.date_hint, "yesterday");
+  assert.equal(result.ambiguous, false);
+});
+
+// La comparación de fixtures normaliza acentos, mayúsculas y puntuación final,
+// porque un usuario real escribiendo a mano en WhatsApp casi nunca reproduce
+// el texto exacto de la fixture (sin esto, cualquier variación mínima caía en
+// el fallback genérico en vez de en la fixture correspondiente).
+test("normalización: sin punto final todavía matchea la fixture", async () => {
+  const result = await extractTransactionFromTextMock("Gasté 20 dólares en una cena");
+  assert.equal(result.amount, 20);
+  assert.equal(result.currency, "USD");
+  assert.equal(result.ambiguous, false);
+});
+
+test("normalización: sin acento todavía matchea la fixture", async () => {
+  const result = await extractTransactionFromTextMock("Hoy cobre 200.000");
+  assert.equal(result.type, "INCOME");
+  assert.equal(result.amount, 200000);
+});
+
+test("normalización: todo en minúsculas y sin acentos todavía matchea la fixture", async () => {
+  const result = await extractTransactionFromTextMock("gaste 8500 en el super");
+  assert.equal(result.amount, 8500);
+  assert.equal(result.category_hint, "súper");
+});
