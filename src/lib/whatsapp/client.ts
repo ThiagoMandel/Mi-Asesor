@@ -12,6 +12,12 @@ export async function sendWhatsAppText({
   const token = process.env.WHATSAPP_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
 
+  console.log("WA DEBUG PHONE ID:", phoneNumberId);
+console.log(
+  "WA DEBUG TOKEN:",
+  token ? `${token.slice(0, 8)}...${token.slice(-8)}` : "MISSING"
+);
+
   if (!token) {
     throw new Error("WHATSAPP_TOKEN não configurado");
   }
