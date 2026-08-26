@@ -11,6 +11,8 @@ datasource db {
 enum Currency {
   ARS
   USD
+  BRL
+  EUR
 }
 
 enum FlowType {
@@ -60,6 +62,7 @@ enum MessageType {
 
 enum MessageStatus {
   RECEIVED
+  PROCESSING
   PROCESSED
   FAILED
 }

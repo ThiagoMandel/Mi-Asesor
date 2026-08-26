@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 import {
   isValidWhatsappSignature,
@@ -6,7 +6,7 @@ import {
   type WhatsappWebhookPayload,
 } from "@/lib/whatsapp/webhook";
 
-import { sendWhatsAppText } from "@/lib/whatsapp/client";
+import { runFinancialPipeline } from "@/modules/transactions/pipeline";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -23,19 +23,6 @@ export async function GET(request: NextRequest) {
     { error: "verification_failed" },
     { status: 403 },
   );
-}
-
-function normalizeBrazilianWhatsappNumber(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-
-  if (digits.length === 12 && digits.startsWith("55")) {
-    const ddd = digits.slice(2, 4);
-    const local = digits.slice(4);
-
-    return `55${ddd}9${local}`;
-  }
-
-  return digits;
 }
 
 export async function POST(request: NextRequest) {
@@ -64,36 +51,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Primeiro continuamos salvando a mensagem normalmente.
   await storeInboundMessages(payload);
-
-  // Resposta automÃ¡tica temporÃ¡ria para o primeiro teste.
-  for (const entry of payload.entry ?? []) {
-    for (const change of entry.changes ?? []) {
-      const messages = change.value?.messages ?? [];
-
-      for (const message of messages) {
-        if (
-          message.type !== "text" ||
-          !message.from ||
-          !message.text?.body
-        ) {
-          continue;
-        }
-
-        console.log("WHATSAPP MESSAGE FROM:", message.from);
-
-        await sendWhatsAppText({
-          to: normalizeBrazilianWhatsappNumber(message.from),
-          body: "¡Hola! 👋 Soy Mi Asesor. Recibí tu mensaje. ¿En qué puedo ayudarte?",
-        });
-      }
-    }
-  }
+  await runFinancialPipeline(payload);
 
   return NextResponse.json(
     { received: true },
     { status: 200 },
   );
 }
-

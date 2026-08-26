@@ -50,7 +50,7 @@ export function isValidWhatsappSignature(
   return crypto.timingSafeEqual(expectedBuffer, receivedBuffer);
 }
 
-function extractInboundMessages(payload: WhatsappWebhookPayload): WhatsappInboundMessage[] {
+export function extractInboundMessages(payload: WhatsappWebhookPayload): WhatsappInboundMessage[] {
   return (
     payload.entry?.flatMap((entry) =>
       entry.changes.flatMap((change) => change.value.messages ?? [])
