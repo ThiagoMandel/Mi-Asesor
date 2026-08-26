@@ -1,4 +1,4 @@
-const WHATSAPP_API_BASE_URL = "https://graph.facebook.com/v26.0";
+﻿const WHATSAPP_API_BASE_URL = "https://graph.facebook.com/v26.0";
 
 type SendWhatsAppTextParams = {
   to: string;
@@ -19,11 +19,11 @@ console.log(
 );
 
   if (!token) {
-    throw new Error("WHATSAPP_TOKEN não configurado");
+    throw new Error("WHATSAPP_TOKEN nÃ£o configurado");
   }
 
   if (!phoneNumberId) {
-    throw new Error("WHATSAPP_PHONE_NUMBER_ID não configurado");
+    throw new Error("WHATSAPP_PHONE_NUMBER_ID nÃ£o configurado");
   }
 
   const response = await fetch(
@@ -36,11 +36,9 @@ console.log(
       },
       body: JSON.stringify({
         messaging_product: "whatsapp",
-        recipient_type: "individual",
         to,
         type: "text",
         text: {
-          preview_url: false,
           body,
         },
       }),
