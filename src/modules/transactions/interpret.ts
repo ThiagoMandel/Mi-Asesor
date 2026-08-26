@@ -3,7 +3,7 @@ import type { ExtractedTransactionCandidate, InterpretationResult } from "./type
 import { findBestCategory } from "./categories";
 import { parseAmountFromText } from "./amount";
 
-const FALLBACK_QUESTIONS = {
+export const FALLBACK_QUESTIONS = {
   missingType: "¿Fue un gasto o un ingreso?",
   missingAmount: "¿Cuánto fue?",
   multipleAmounts: "Encontré más de un monto en tu mensaje. ¿Cuál es el que querés registrar?",

@@ -67,6 +67,18 @@ enum MessageStatus {
   FAILED
 }
 
+enum AiUsageKind {
+  EXTRACTION
+  QUERY_INTENT
+  INSIGHT
+  AUDIO
+  VISION
+}
+
+enum AiProvider {
+  ANTHROPIC
+}
+
 model User {
   id              String     @id @default(uuid())
   whatsappPhone   String     @unique @map("whatsapp_phone")
@@ -81,6 +93,7 @@ model User {
   categories    Category[]
   transactions  Transaction[]
   messages      WhatsappMessage[]
+  aiUsageLogs   AiUsageLog[]
 
   @@map("users")
 }
@@ -180,7 +193,32 @@ model WhatsappMessage {
 
   user               User?        @relation(fields: [userId], references: [id])
   relatedTransaction Transaction? @relation(fields: [relatedTransactionId], references: [id])
+  aiUsageLogs        AiUsageLog[]
 
   @@index([userId, createdAt])
   @@map("whatsapp_messages")
+}
+
+model AiUsageLog {
+  id                  String      @id @default(uuid())
+  userId              String?     @map("user_id")
+  waMessageId         String?     @map("wa_message_id")
+  kind                AiUsageKind
+  provider            AiProvider
+  model               String
+  inputTokens         Int?        @map("input_tokens")
+  outputTokens        Int?        @map("output_tokens")
+  cacheCreationTokens Int?        @map("cache_creation_tokens")
+  cacheReadTokens     Int?        @map("cache_read_tokens")
+  estimatedCostUsd    Decimal?    @map("estimated_cost_usd") @db.Decimal(14, 8)
+  latencyMs           Int?        @map("latency_ms")
+  success             Boolean
+  createdAt           DateTime    @default(now()) @map("created_at")
+
+  user            User?            @relation(fields: [userId], references: [id])
+  whatsappMessage WhatsappMessage? @relation(fields: [waMessageId], references: [waMessageId])
+
+  @@index([userId, createdAt])
+  @@index([waMessageId])
+  @@map("ai_usage_logs")
 }

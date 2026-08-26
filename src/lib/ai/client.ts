@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ExtractedTransactionCandidate } from "@/modules/transactions/types";
 import { extractTransactionFromTextMock } from "./mock.ts";
+import { calculateAnthropicCost } from "./pricing.ts";
+import type { AiExtractionResult, AiUsageMetadata } from "./types.ts";
 
 export const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -104,30 +106,134 @@ function isMockAiEnabled(): boolean {
   return process.env.MOCK_AI === "true";
 }
 
-export async function extractTransactionFromText(
-  text: string
-): Promise<ExtractedTransactionCandidate> {
+/**
+ * Kill switch global. AI_ENABLED=true (o ausente) es el estado normal.
+ * AI_ENABLED=false desactiva cualquier llamada real a Anthropic, sin importar
+ * MOCK_AI. Solo la literal string "false" desactiva — cualquier otro valor
+ * (ausente, "true", typo) mantiene el comportamiento actual por seguridad.
+ */
+function isAiEnabled(): boolean {
+  return process.env.AI_ENABLED !== "false";
+}
+
+const AI_DISABLED_CANDIDATE: ExtractedTransactionCandidate = {
+  type: null,
+  amount: null,
+  currency: null,
+  currency_explicit: false,
+  category_hint: null,
+  merchant_or_description: null,
+  date_hint: null,
+  ambiguous: true,
+  clarifying_question_es_ar:
+    "Por ahora no puedo procesar mensajes — probá de nuevo un poco más tarde.",
+};
+
+const AI_ERROR_CANDIDATE: ExtractedTransactionCandidate = {
+  type: null,
+  amount: null,
+  currency: null,
+  currency_explicit: false,
+  category_hint: null,
+  merchant_or_description: null,
+  date_hint: null,
+  ambiguous: true,
+  clarifying_question_es_ar:
+    "Tuve un problema para procesar tu mensaje. ¿Podés intentar de nuevo en un momento?",
+};
+
+export async function extractTransactionFromText(text: string): Promise<AiExtractionResult> {
   if (isMockAiEnabled()) {
     console.log("[AI] MOCK MODE — Anthropic API not called");
-    return extractTransactionFromTextMock(text);
+    const candidate = await extractTransactionFromTextMock(text);
+    // Modo mock: no hubo ninguna llamada real, no se contabiliza en AiUsageLog.
+    return { candidate, usage: null };
+  }
+
+  if (!isAiEnabled()) {
+    console.log("[AI] AI DISABLED — Anthropic API not called");
+    // Kill switch activo: tampoco hubo llamada real, no se contabiliza.
+    return { candidate: AI_DISABLED_CANDIDATE, usage: null };
   }
 
   console.log("[AI] REAL MODE — calling Anthropic API");
 
-  const response = await anthropic.messages.create({
-    model: EXTRACTION_MODEL,
-    max_tokens: 512,
-    system: SYSTEM_PROMPT,
-    tools: [TRANSACTION_CANDIDATE_TOOL],
-    tool_choice: { type: "tool", name: "record_transaction_candidate" },
-    messages: [{ role: "user", content: text }],
-  });
+  const startedAt = Date.now();
 
-  const toolUseBlock = response.content.find((block) => block.type === "tool_use");
+  try {
+    const response = await anthropic.messages.create({
+      model: EXTRACTION_MODEL,
+      max_tokens: 512,
+      system: SYSTEM_PROMPT,
+      tools: [TRANSACTION_CANDIDATE_TOOL],
+      tool_choice: { type: "tool", name: "record_transaction_candidate" },
+      messages: [{ role: "user", content: text }],
+    });
 
-  if (!toolUseBlock || toolUseBlock.type !== "tool_use") {
-    throw new Error("A IA não retornou uma estrutura via tool_use.");
+    const latencyMs = Date.now() - startedAt;
+
+    const toolUseBlock = response.content.find((block) => block.type === "tool_use");
+
+    if (!toolUseBlock || toolUseBlock.type !== "tool_use") {
+      throw new Error("A IA não retornou uma estrutura via tool_use.");
+    }
+
+    // La versión instalada del SDK (@anthropic-ai/sdk 0.32.1) tipa Usage solo con
+    // input_tokens/output_tokens — los campos de cache ya existen en la API real,
+    // pero no están declarados en el tipo de esta versión del SDK. Los leemos con
+    // una extensión de tipo local en vez de "any", sin necesitar actualizar el SDK.
+    const usageWithCache = response.usage as Anthropic.Usage & {
+      cache_creation_input_tokens?: number | null;
+      cache_read_input_tokens?: number | null;
+    };
+
+    const usage: AiUsageMetadata = {
+      model: response.model,
+      inputTokens: usageWithCache.input_tokens ?? null,
+      outputTokens: usageWithCache.output_tokens ?? null,
+      cacheCreationTokens: usageWithCache.cache_creation_input_tokens ?? null,
+      cacheReadTokens: usageWithCache.cache_read_input_tokens ?? null,
+      stopReason: response.stop_reason,
+      latencyMs,
+      success: true,
+      estimatedCostUsd: null,
+    };
+
+    usage.estimatedCostUsd = calculateAnthropicCost({
+      model: usage.model,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheCreationTokens: usage.cacheCreationTokens,
+      cacheReadTokens: usage.cacheReadTokens,
+    });
+
+    return {
+      candidate: toolUseBlock.input as ExtractedTransactionCandidate,
+      usage,
+    };
+  } catch (error) {
+    const latencyMs = Date.now() - startedAt;
+
+    if (error instanceof Anthropic.APIError) {
+      console.error(`[AI] Error de la API de Anthropic (status ${error.status}):`, error.message);
+    } else {
+      console.error("[AI] Error inesperado llamando a Anthropic:", error);
+    }
+
+    // La SDK no expone usage parcial en respuestas de error — solo un Message
+    // completo lo trae. Se contabiliza igual el intento, con tokens/costo null.
+    const usage: AiUsageMetadata = {
+      model: EXTRACTION_MODEL,
+      inputTokens: null,
+      outputTokens: null,
+      cacheCreationTokens: null,
+      cacheReadTokens: null,
+      estimatedCostUsd: null,
+      stopReason: null,
+      latencyMs,
+      success: false,
+    };
+
+    return { candidate: AI_ERROR_CANDIDATE, usage };
   }
-
-  return toolUseBlock.input as ExtractedTransactionCandidate;
 }

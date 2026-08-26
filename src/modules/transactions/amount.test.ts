@@ -54,3 +54,23 @@ test("múltiples montos en el mismo mensaje son ambiguos", () => {
     assert.deepEqual(new Set(result.values), new Set([5000, 3000]));
   }
 });
+
+// Gate determinístico previo a la IA (pipeline.ts llama a parseAmountFromText
+// antes de extractTransactionFromText): estos son exactamente los mensajes que
+// NO deben disparar una llamada a Anthropic — cubren tanto el status "none"
+// como "ambiguous", las dos condiciones que activan el gate.
+test("gate: saludos y agradecimientos no tienen monto (status none)", () => {
+  assert.equal(parseAmountFromText("Hola").status, "none");
+  assert.equal(parseAmountFromText("Gracias").status, "none");
+  assert.equal(parseAmountFromText("Ayuda").status, "none");
+});
+
+test("gate: mensaje sin monto concreto (status none)", () => {
+  assert.equal(parseAmountFromText("Pagué algo ayer.").status, "none");
+  assert.equal(parseAmountFromText("¿Cuánto gasté este mes?").status, "none");
+  assert.equal(parseAmountFromText("Compré algo").status, "none");
+});
+
+test("gate: múltiples montos sin contexto adicional (status ambiguous)", () => {
+  assert.equal(parseAmountFromText("una de 5000 y otra de 3000").status, "ambiguous");
+});

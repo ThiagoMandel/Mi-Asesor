@@ -1,9 +1,11 @@
-import { MessageStatus, Prisma } from "@prisma/client";
+import { AiUsageKind, MessageStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { sendWhatsAppText } from "@/lib/whatsapp/client";
 import { extractInboundMessages, type WhatsappWebhookPayload } from "@/lib/whatsapp/webhook";
 import { extractTransactionFromText } from "@/lib/ai/client";
-import { interpretExtraction } from "./interpret";
+import { logAiUsage } from "@/lib/ai/usage-log";
+import { parseAmountFromText } from "./amount";
+import { FALLBACK_QUESTIONS, interpretExtraction } from "./interpret";
 import { registerTransaction } from "./register";
 
 function normalizeBrazilianWhatsappNumber(phone: string): string {
@@ -121,25 +123,52 @@ export async function runFinancialPipeline(payload: WhatsappWebhookPayload): Pro
       }
 
       const user = await getOrCreateUser(message.from);
-      const candidate = await extractTransactionFromText(text);
-      const result = await interpretExtraction(candidate, user, text);
+
+      // Gate determinístico: si el texto no tiene un único monto reconocible,
+      // el resultado siempre termina en ASK — no vale la pena (ni cuesta)
+      // llamar a la IA para eso. Esta es la única economía de esta etapa: no
+      // se introduce ningún registro automático de Transaction sin pasar por
+      // interpretExtraction()/la IA.
+      const parsedAmount = parseAmountFromText(text);
 
       let replyText: string;
 
-      if (result.decision === "REGISTER") {
-        // Crea la Transaction y marca PROCESSED en una única transacción de banco.
-        await registerTransaction(user.id, message.id, result, text);
+      if (parsedAmount.status !== "single") {
+        replyText =
+          parsedAmount.status === "ambiguous"
+            ? FALLBACK_QUESTIONS.multipleAmounts
+            : FALLBACK_QUESTIONS.missingAmount;
 
-        const place = result.description?.trim() || result.categoryName;
-        const verb = result.type === "INCOME" ? "un ingreso" : "un gasto";
-        const amountText = formatAmount(result.amount, result.currency);
-
-        replyText = place
-          ? `✅ ¡Listo! Registré ${verb} de ${amountText} en ${capitalize(place)}.`
-          : `✅ ¡Listo! Registré ${verb} de ${amountText}.`;
-      } else {
         await markProcessedWithoutTransaction(message.id);
-        replyText = result.question;
+      } else {
+        const aiOutcome = await extractTransactionFromText(text);
+
+        if (aiOutcome.usage) {
+          await logAiUsage({
+            userId: user.id,
+            waMessageId: message.id,
+            kind: AiUsageKind.EXTRACTION,
+            usage: aiOutcome.usage,
+          });
+        }
+
+        const result = await interpretExtraction(aiOutcome.candidate, user, text);
+
+        if (result.decision === "REGISTER") {
+          // Crea la Transaction y marca PROCESSED en una única transacción de banco.
+          await registerTransaction(user.id, message.id, result, text);
+
+          const place = result.description?.trim() || result.categoryName;
+          const verb = result.type === "INCOME" ? "un ingreso" : "un gasto";
+          const amountText = formatAmount(result.amount, result.currency);
+
+          replyText = place
+            ? `✅ ¡Listo! Registré ${verb} de ${amountText} en ${capitalize(place)}.`
+            : `✅ ¡Listo! Registré ${verb} de ${amountText}.`;
+        } else {
+          await markProcessedWithoutTransaction(message.id);
+          replyText = result.question;
+        }
       }
 
       try {
