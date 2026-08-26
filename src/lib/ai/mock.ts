@@ -1,0 +1,152 @@
+import type { ExtractedTransactionCandidate } from "@/modules/transactions/types";
+
+interface Fixture {
+  input: string;
+  output: ExtractedTransactionCandidate;
+}
+
+/**
+ * Fixtures fijas para el modo MOCK_AI. Cada una representa exactamente el mismo
+ * tipo de estructura que devuelve extractTransactionFromText() con la Anthropic
+ * real (vía tool_use) — el resto del pipeline (interpretExtraction, cross-check
+ * de monto, categorías, registro) no distingue entre las dos fuentes.
+ */
+const FIXTURES: Fixture[] = [
+  {
+    input: "Gasté 8500 en el súper.",
+    output: {
+      type: "EXPENSE",
+      amount: 8500,
+      currency: null,
+      currency_explicit: false,
+      category_hint: "súper",
+      merchant_or_description: "súper",
+      date_hint: "today",
+      ambiguous: false,
+      clarifying_question_es_ar: null,
+    },
+  },
+  {
+    input: "Gasté 20 dólares en una cena.",
+    output: {
+      type: "EXPENSE",
+      amount: 20,
+      currency: "USD",
+      currency_explicit: true,
+      category_hint: "cena",
+      merchant_or_description: "cena",
+      date_hint: "today",
+      ambiguous: false,
+      clarifying_question_es_ar: null,
+    },
+  },
+  {
+    input: "Gasté 5.000.",
+    output: {
+      type: "EXPENSE",
+      amount: 5000,
+      currency: null,
+      currency_explicit: false,
+      category_hint: null,
+      merchant_or_description: null,
+      date_hint: "today",
+      ambiguous: false,
+      clarifying_question_es_ar: null,
+    },
+  },
+  {
+    input: "Hoy cobré 200.000.",
+    output: {
+      type: "INCOME",
+      amount: 200000,
+      currency: null,
+      currency_explicit: false,
+      category_hint: null,
+      merchant_or_description: null,
+      date_hint: "today",
+      ambiguous: false,
+      clarifying_question_es_ar: null,
+    },
+  },
+  {
+    input: "Pagué algo ayer.",
+    output: {
+      type: "EXPENSE",
+      amount: null,
+      currency: null,
+      currency_explicit: false,
+      category_hint: null,
+      merchant_or_description: null,
+      date_hint: "yesterday",
+      ambiguous: true,
+      clarifying_question_es_ar: "¿Cuánto fue?",
+    },
+  },
+  {
+    input: "El súper me salió 12 lucas.",
+    output: {
+      type: "EXPENSE",
+      amount: 12000,
+      currency: null,
+      currency_explicit: false,
+      category_hint: "súper",
+      merchant_or_description: "súper",
+      date_hint: "today",
+      ambiguous: false,
+      clarifying_question_es_ar: null,
+    },
+  },
+  {
+    input: "Hoy gasté R$ 100.",
+    output: {
+      type: "EXPENSE",
+      amount: 100,
+      currency: "BRL",
+      currency_explicit: true,
+      category_hint: null,
+      merchant_or_description: null,
+      date_hint: "today",
+      ambiguous: false,
+      clarifying_question_es_ar: null,
+    },
+  },
+  {
+    input: "Compré algo por 30 euros.",
+    output: {
+      type: "EXPENSE",
+      amount: 30,
+      currency: "EUR",
+      currency_explicit: true,
+      category_hint: null,
+      merchant_or_description: null,
+      date_hint: "today",
+      ambiguous: false,
+      clarifying_question_es_ar: null,
+    },
+  },
+];
+
+/**
+ * Fallback para cualquier texto que no tenga una fixture explícita: se comporta
+ * como el prompt real le pide al modelo hacer ante la duda — nunca inventa nada,
+ * marca ambiguous y pide más información.
+ */
+const DEFAULT_FIXTURE: ExtractedTransactionCandidate = {
+  type: null,
+  amount: null,
+  currency: null,
+  currency_explicit: false,
+  category_hint: null,
+  merchant_or_description: null,
+  date_hint: null,
+  ambiguous: true,
+  clarifying_question_es_ar:
+    "No estoy seguro de haber entendido. ¿Podés darme un poco más de información?",
+};
+
+export async function extractTransactionFromTextMock(
+  text: string
+): Promise<ExtractedTransactionCandidate> {
+  const fixture = FIXTURES.find((entry) => entry.input === text);
+  return { ...(fixture?.output ?? DEFAULT_FIXTURE) };
+}

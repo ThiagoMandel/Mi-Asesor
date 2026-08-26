@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { extractTransactionFromTextMock } from "./mock.ts";
+
+test("fixture 1: gasto simple sin moneda explícita", async () => {
+  const result = await extractTransactionFromTextMock("Gasté 8500 en el súper.");
+  assert.deepEqual(result, {
+    type: "EXPENSE",
+    amount: 8500,
+    currency: null,
+    currency_explicit: false,
+    category_hint: "súper",
+    merchant_or_description: "súper",
+    date_hint: "today",
+    ambiguous: false,
+    clarifying_question_es_ar: null,
+  });
+});
+
+test("fixture 2: gasto con USD explícito", async () => {
+  const result = await extractTransactionFromTextMock("Gasté 20 dólares en una cena.");
+  assert.equal(result.currency, "USD");
+  assert.equal(result.currency_explicit, true);
+  assert.equal(result.amount, 20);
+  assert.equal(result.type, "EXPENSE");
+});
+
+test("fixture 3: monto con separador de miles, sin más datos", async () => {
+  const result = await extractTransactionFromTextMock("Gasté 5.000.");
+  assert.equal(result.amount, 5000);
+  assert.equal(result.currency, null);
+  assert.equal(result.category_hint, null);
+});
+
+test("fixture 4: ingreso", async () => {
+  const result = await extractTransactionFromTextMock("Hoy cobré 200.000.");
+  assert.equal(result.type, "INCOME");
+  assert.equal(result.amount, 200000);
+});
+
+test("fixture 5: mensaje ambiguo sin monto genera clarifying_question", async () => {
+  const result = await extractTransactionFromTextMock("Pagué algo ayer.");
+  assert.equal(result.amount, null);
+  assert.equal(result.ambiguous, true);
+  assert.equal(result.date_hint, "yesterday");
+  assert.equal(result.clarifying_question_es_ar, "¿Cuánto fue?");
+});
+
+test("fixture 6: jerga argentina (lucas)", async () => {
+  const result = await extractTransactionFromTextMock("El súper me salió 12 lucas.");
+  assert.equal(result.amount, 12000);
+  assert.equal(result.category_hint, "súper");
+});
+
+test("fixture 7: BRL explícito", async () => {
+  const result = await extractTransactionFromTextMock("Hoy gasté R$ 100.");
+  assert.equal(result.currency, "BRL");
+  assert.equal(result.currency_explicit, true);
+  assert.equal(result.amount, 100);
+});
+
+test("fixture 8: EUR explícito", async () => {
+  const result = await extractTransactionFromTextMock("Compré algo por 30 euros.");
+  assert.equal(result.currency, "EUR");
+  assert.equal(result.currency_explicit, true);
+  assert.equal(result.amount, 30);
+});
+
+test("texto sin fixture cae en el fallback seguro (nunca inventa datos)", async () => {
+  const result = await extractTransactionFromTextMock("un mensaje cualquiera sin fixture");
+  assert.equal(result.type, null);
+  assert.equal(result.amount, null);
+  assert.equal(result.ambiguous, true);
+  assert.notEqual(result.clarifying_question_es_ar, null);
+});

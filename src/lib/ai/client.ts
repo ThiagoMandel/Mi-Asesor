@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ExtractedTransactionCandidate } from "@/modules/transactions/types";
+import { extractTransactionFromTextMock } from "./mock.ts";
 
 export const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -99,9 +100,20 @@ Ejemplos:
 - "Pagué 8.500" → EXPENSE.
 Si no podés determinar con seguridad la dirección del movimiento, marcá "ambiguous": true en vez de adivinar.`;
 
+function isMockAiEnabled(): boolean {
+  return process.env.MOCK_AI === "true";
+}
+
 export async function extractTransactionFromText(
   text: string
 ): Promise<ExtractedTransactionCandidate> {
+  if (isMockAiEnabled()) {
+    console.log("[AI] MOCK MODE — Anthropic API not called");
+    return extractTransactionFromTextMock(text);
+  }
+
+  console.log("[AI] REAL MODE — calling Anthropic API");
+
   const response = await anthropic.messages.create({
     model: EXTRACTION_MODEL,
     max_tokens: 512,
