@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
 
         await sendWhatsAppText({
           to: normalizeBrazilianWhatsappNumber(message.from),
-          body: "OlÃ¡! ðŸ‘‹ Sou o Mi Asesor. Recebi sua mensagem. Como posso ajudar?",
+          body: "¡Hola! 👋 Soy Mi Asesor. Recibí tu mensaje. ¿En qué puedo ayudarte?",
         });
       }
     }

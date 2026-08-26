@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Mi Asesor",
-  description: "Assistente financeiro por WhatsApp para a Argentina",
+  description: "Tu asistente financiero por WhatsApp, hecho para Argentina",
 };
 
 export default function RootLayout({
