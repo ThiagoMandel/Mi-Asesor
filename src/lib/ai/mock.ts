@@ -1,4 +1,10 @@
 import type { ExtractedTransactionCandidate } from "@/modules/transactions/types";
+import { parseAmountFromText } from "../../modules/transactions/amount.ts";
+import {
+  classifyCurrencyHint,
+  classifyDateHint,
+  classifyTransactionType,
+} from "../../modules/transactions/classify.ts";
 
 interface Fixture {
   input: string;
@@ -175,10 +181,50 @@ const DEFAULT_FIXTURE: ExtractedTransactionCandidate = {
     "No estoy seguro de haber entendido. ¿Podés darme un poco más de información?",
 };
 
+/**
+ * Fallback determinístico para cuando ningún fixture exacto matchea: reusa los
+ * mismos clasificadores que el pipeline usa para el camino sin IA (verbo →
+ * type, moneda explícita, monto único). Nunca inventa nada — si el verbo no es
+ * reconocible o el monto no es único, devuelve null y el caller cae al
+ * DEFAULT_FIXTURE ambiguo de siempre. Existe solo para que MOCK_AI no dependa
+ * de tener una fixture exacta para cada frase/monto que se pruebe a mano.
+ */
+function buildDeterministicFallback(text: string): ExtractedTransactionCandidate | null {
+  const type = classifyTransactionType(text);
+  if (!type) return null;
+
+  const parsedAmount = parseAmountFromText(text);
+  if (parsedAmount.status !== "single") return null;
+
+  const currencyHint = classifyCurrencyHint(text);
+
+  return {
+    type,
+    amount: parsedAmount.value,
+    currency: currencyHint.currency,
+    currency_explicit: currencyHint.explicit,
+    category_hint: text,
+    merchant_or_description: null,
+    date_hint: classifyDateHint(text),
+    ambiguous: false,
+    clarifying_question_es_ar: null,
+  };
+}
+
 export async function extractTransactionFromTextMock(
   text: string
 ): Promise<ExtractedTransactionCandidate> {
   const normalizedText = normalizeForMatch(text);
   const fixture = FIXTURES.find((entry) => normalizeForMatch(entry.input) === normalizedText);
-  return { ...(fixture?.output ?? DEFAULT_FIXTURE) };
+
+  if (fixture) {
+    return { ...fixture.output };
+  }
+
+  const deterministicCandidate = buildDeterministicFallback(text);
+  if (deterministicCandidate) {
+    return deterministicCandidate;
+  }
+
+  return { ...DEFAULT_FIXTURE };
 }

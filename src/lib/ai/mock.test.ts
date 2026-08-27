@@ -103,3 +103,63 @@ test("normalización: todo en minúsculas y sin acentos todavía matchea la fixt
   assert.equal(result.amount, 8500);
   assert.equal(result.category_hint, "súper");
 });
+
+// Fallback determinístico: cuando el monto/frase no coincide con ninguna
+// fixture exacta, MOCK_AI ya no debe caer directo en el DEFAULT_FIXTURE
+// ambiguo — reusa classifyTransactionType/parseAmountFromText/classifyCurrencyHint
+// para armar un candidato válido, igual que el pipeline hace sin IA.
+
+test("fallback determinístico: monto sin fixture exacta (caso reportado)", async () => {
+  const result = await extractTransactionFromTextMock("Gasté 5000 en el súper");
+  assert.equal(result.type, "EXPENSE");
+  assert.equal(result.amount, 5000);
+  assert.equal(result.ambiguous, false);
+  assert.notEqual(result, undefined);
+});
+
+test("fallback determinístico: no está atado a 5000 — otros montos también funcionan", async () => {
+  const a = await extractTransactionFromTextMock("Gasté 12345 en el súper");
+  assert.equal(a.type, "EXPENSE");
+  assert.equal(a.amount, 12345);
+
+  const b = await extractTransactionFromTextMock("Compré 250 en la farmacia");
+  assert.equal(b.type, "EXPENSE");
+  assert.equal(b.amount, 250);
+
+  const c = await extractTransactionFromTextMock("Hoy cobré 77000");
+  assert.equal(c.type, "INCOME");
+  assert.equal(c.amount, 77000);
+  assert.equal(c.date_hint, "today");
+});
+
+test("fallback determinístico: preserva fecha 'ayer' y moneda explícita", async () => {
+  const result = await extractTransactionFromTextMock("Pagué 999 dólares ayer");
+  assert.equal(result.type, "EXPENSE");
+  assert.equal(result.amount, 999);
+  assert.equal(result.currency, "USD");
+  assert.equal(result.currency_explicit, true);
+  assert.equal(result.date_hint, "yesterday");
+});
+
+test("fallback determinístico: sin verbo reconocible sigue cayendo en DEFAULT_FIXTURE", async () => {
+  const result = await extractTransactionFromTextMock("55555");
+  assert.equal(result.type, null);
+  assert.equal(result.ambiguous, true);
+});
+
+test("fallback determinístico: montos ambiguos no se resuelven arbitrariamente", async () => {
+  const result = await extractTransactionFromTextMock(
+    "Compré dos cosas, una de 5000 y otra de 3000"
+  );
+  assert.equal(result.type, null);
+  assert.equal(result.amount, null);
+  assert.equal(result.ambiguous, true);
+});
+
+test("fixtures existentes siguen teniendo prioridad sobre el fallback determinístico", async () => {
+  const result = await extractTransactionFromTextMock("Gasté 8500 en el súper.");
+  // Si esto viniera del fallback, merchant_or_description sería null y
+  // category_hint sería la frase completa, no "súper".
+  assert.equal(result.merchant_or_description, "súper");
+  assert.equal(result.category_hint, "súper");
+});
