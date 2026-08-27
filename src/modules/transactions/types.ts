@@ -24,6 +24,7 @@ export interface RegisterDecision {
   occurredAt: Date;
   aiCategorized: boolean;
   aiConfidence: number;
+  dateHint: "today" | "yesterday" | null;
 }
 
 export interface AskDecision {

@@ -5,8 +5,16 @@ import { extractInboundMessages, type WhatsappWebhookPayload } from "@/lib/whats
 import { extractTransactionFromText } from "@/lib/ai/client";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import { parseAmountFromText } from "./amount";
+import {
+  buildCandidateFromPending,
+  classifyDateHint,
+  classifyTransactionType,
+  looksLikeQuery,
+} from "./classify";
 import { FALLBACK_QUESTIONS, interpretExtraction } from "./interpret";
+import { consumePendingContext, getValidPendingContext, savePendingContext } from "./pendingContext";
 import { registerTransaction } from "./register";
+import type { ExtractedTransactionCandidate } from "./types";
 
 function normalizeBrazilianWhatsappNumber(phone: string): string {
   const digits = phone.replace(/\D/g, "");
@@ -103,6 +111,22 @@ async function releaseMessageBackToReceived(waMessageId: string): Promise<void> 
   });
 }
 
+async function askAndFinish(waMessageId: string, phone: string, replyText: string): Promise<void> {
+  await markProcessedWithoutTransaction(waMessageId);
+
+  try {
+    await sendWhatsAppText({
+      to: normalizeBrazilianWhatsappNumber(phone),
+      body: replyText,
+    });
+  } catch (sendError) {
+    console.error(
+      `[pipeline] Falló el envío de la respuesta de WhatsApp para el mensaje ${waMessageId}:`,
+      sendError
+    );
+  }
+}
+
 export async function runFinancialPipeline(payload: WhatsappWebhookPayload): Promise<void> {
   const messages = extractInboundMessages(payload);
 
@@ -124,23 +148,73 @@ export async function runFinancialPipeline(payload: WhatsappWebhookPayload): Pro
 
       const user = await getOrCreateUser(message.from);
 
-      // Gate determinístico: si el texto no tiene un único monto reconocible,
-      // el resultado siempre termina en ASK — no vale la pena (ni cuesta)
-      // llamar a la IA para eso. Esta es la única economía de esta etapa: no
-      // se introduce ningún registro automático de Transaction sin pasar por
-      // interpretExtraction()/la IA.
-      const parsedAmount = parseAmountFromText(text);
+      let candidate: ExtractedTransactionCandidate | null = null;
 
-      let replyText: string;
+      const pending = await getValidPendingContext(user.id);
 
-      if (parsedAmount.status !== "single") {
-        replyText =
-          parsedAmount.status === "ambiguous"
-            ? FALLBACK_QUESTIONS.multipleAmounts
-            : FALLBACK_QUESTIONS.missingAmount;
+      if (pending && classifyTransactionType(text) === null) {
+        // El mensaje no tiene verbo propio — es un fragmento, intenta completar
+        // el contexto pendiente (100% determinístico, sin IA).
+        const parsedAmount = parseAmountFromText(text);
 
-        await markProcessedWithoutTransaction(message.id);
-      } else {
+        if (parsedAmount.status === "single") {
+          const consumed = await consumePendingContext(user.id, pending.token);
+
+          if (consumed) {
+            candidate = buildCandidateFromPending(pending.context, parsedAmount.value, text);
+          }
+          // Si no se pudo consumir (perdió la carrera contra otro mensaje),
+          // sigue como mensaje suelto por el flujo estándar de abajo.
+        } else {
+          // Todavía no hay un monto claro — repetimos la pregunta, el pending sigue vivo.
+          const replyText =
+            parsedAmount.status === "ambiguous"
+              ? FALLBACK_QUESTIONS.multipleAmounts
+              : FALLBACK_QUESTIONS.missingAmount;
+
+          await askAndFinish(message.id, message.from, replyText);
+          continue;
+        }
+      } else if (pending) {
+        // El mensaje tiene su propio verbo — es una frase nueva y completa,
+        // no una respuesta al pending. Se descarta el contexto viejo.
+        await consumePendingContext(user.id, pending.token);
+      }
+
+      if (!candidate) {
+        // Flujo estándar: sin contexto pendiente activo (o recién descartado).
+        const parsedAmount = parseAmountFromText(text);
+
+        if (parsedAmount.status !== "single") {
+          let replyText: string;
+
+          if (parsedAmount.status === "ambiguous") {
+            replyText = FALLBACK_QUESTIONS.multipleAmounts;
+          } else if (looksLikeQuery(text)) {
+            // Pregunta ("¿Cuánto gasté este mes?"): comportamiento sin cambios,
+            // no implementamos intents de consulta todavía.
+            replyText = FALLBACK_QUESTIONS.missingAmount;
+          } else {
+            const type = classifyTransactionType(text);
+
+            if (type) {
+              // Se reconoce el verbo (gasto/ingreso) pero falta el monto —
+              // guardamos el mínimo necesario para completar en el próximo mensaje.
+              await savePendingContext(user.id, {
+                type,
+                dateHint: classifyDateHint(text),
+                categoryHint: text,
+                originalText: text,
+              });
+            }
+
+            replyText = FALLBACK_QUESTIONS.missingAmount;
+          }
+
+          await askAndFinish(message.id, message.from, replyText);
+          continue;
+        }
+
         const aiOutcome = await extractTransactionFromText(text);
 
         if (aiOutcome.usage) {
@@ -152,23 +226,28 @@ export async function runFinancialPipeline(payload: WhatsappWebhookPayload): Pro
           });
         }
 
-        const result = await interpretExtraction(aiOutcome.candidate, user, text);
+        candidate = aiOutcome.candidate;
+      }
 
-        if (result.decision === "REGISTER") {
-          // Crea la Transaction y marca PROCESSED en una única transacción de banco.
-          await registerTransaction(user.id, message.id, result, text);
+      const result = await interpretExtraction(candidate, user, text);
 
-          const place = result.description?.trim() || result.categoryName;
-          const verb = result.type === "INCOME" ? "un ingreso" : "un gasto";
-          const amountText = formatAmount(result.amount, result.currency);
+      let replyText: string;
 
-          replyText = place
-            ? `✅ ¡Listo! Registré ${verb} de ${amountText} en ${capitalize(place)}.`
-            : `✅ ¡Listo! Registré ${verb} de ${amountText}.`;
-        } else {
-          await markProcessedWithoutTransaction(message.id);
-          replyText = result.question;
-        }
+      if (result.decision === "REGISTER") {
+        // Crea la Transaction y marca PROCESSED en una única transacción de banco.
+        await registerTransaction(user.id, message.id, result, text);
+
+        const place = result.description?.trim() || result.categoryName;
+        const verb = result.type === "INCOME" ? "un ingreso" : "un gasto";
+        const amountText = formatAmount(result.amount, result.currency);
+        const dateSuffix = result.dateHint === "yesterday" ? " de ayer" : "";
+
+        replyText = place
+          ? `✅ ¡Listo! Registré ${verb} de ${amountText} en ${capitalize(place)}${dateSuffix}.`
+          : `✅ ¡Listo! Registré ${verb} de ${amountText}${dateSuffix}.`;
+      } else {
+        await markProcessedWithoutTransaction(message.id);
+        replyText = result.question;
       }
 
       try {

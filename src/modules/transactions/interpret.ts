@@ -105,5 +105,6 @@ export async function interpretExtraction(
     occurredAt: resolveOccurredAt(candidate.date_hint, user.timezone),
     aiCategorized: category !== null,
     aiConfidence: currencyInferred ? 0.7 : 1.0,
+    dateHint: candidate.date_hint,
   };
 }

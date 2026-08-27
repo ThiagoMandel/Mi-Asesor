@@ -89,6 +89,13 @@ model User {
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
+  // Contexto pendiente: "slot" único por usuario para completar una transacción
+  // fragmentada entre mensajes (ej. "Pagué algo ayer" -> "70 euros"). No es
+  // historial de conversación — solo el mínimo necesario, con expiración propia.
+  pendingContext   Json?
+  pendingToken     String?   @map("pending_token")
+  pendingExpiresAt DateTime? @map("pending_expires_at")
+
   subscriptions Subscription[]
   categories    Category[]
   transactions  Transaction[]
